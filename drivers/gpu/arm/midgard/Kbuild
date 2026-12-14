@@ -14,13 +14,65 @@
 
 KBUILD_CFLAGS += -include rename.h
 
+#
+
+# make $(src) as absolute path if it is not already, by prefixing $(srctree) or $(srcroot)
+# depending on Kernel Version (use srctree for < 6.13). This is to prevent any build issue
+# due to wrong path.
+ifeq ($(shell expr $(VERSION) \>= 6), 1)
+    ifeq ($(VERSION), 6)
+        ifeq ($(shell expr $(PATCHLEVEL) \< 13), 1)
+            src:=$(if $(patsubst /%,,$(src)),$(srctree)/$(src),$(src))
+        else
+            src:=$(if $(patsubst /%,,$(src)),$(realpath $(srcroot))/$(src),$(src))
+        endif
+    else
+        src:=$(if $(patsubst /%,,$(src)),$(realpath $(srcroot))/$(src),$(src))
+    endif
+else
+    src:=$(if $(patsubst /%,,$(src)),$(srctree)/$(src),$(src))
+endif
+
+
+# Default configuration for out-of-tree builds, where Kconfig is not
+# available. Every option can be overridden from the make command line.
+ifneq ($(KBUILD_EXTMOD),)
+CONFIG_MALI_MIDGARD ?= m
+CONFIG_MALI_PLATFORM_DEVICETREE ?= y
+ifeq ($(CONFIG_PM_DEVFREQ),y)
+CONFIG_MALI_DEVFREQ ?= y
+endif
+
+MALI_EXTMOD_CONFIGS := \
+	CONFIG_MALI_DEVFREQ \
+	CONFIG_MALI_PLATFORM_DEVICETREE \
+	CONFIG_MALI_GATOR_SUPPORT \
+	CONFIG_MALI_MIDGARD_ENABLE_TRACE \
+	CONFIG_MALI_DMA_FENCE \
+	CONFIG_MALI_DEBUG \
+	CONFIG_MALI_FENCE_DEBUG \
+	CONFIG_MALI_TRACE_TIMELINE \
+	CONFIG_MALI_SYSTEM_TRACE \
+	CONFIG_MALI_CORESTACK \
+	CONFIG_MALI_PRFCNT_SET_SECONDARY
+
+ccflags-y += -DCONFIG_MALI_MIDGARD_MODULE=1
+ccflags-y += $(foreach c,$(MALI_EXTMOD_CONFIGS),$(if $(filter y,$($(c))),-D$(c)=1))
+
+# The compatibility headers are in include/linux of this repository
+ccflags-y += -I$(src)/../../../../include
+endif
+
+# WQ_PERCPU is an enum value, so it cannot be tested by the preprocessor
+ifneq ($(shell grep -s WQ_PERCPU $(srctree)/include/linux/workqueue.h),)
+ccflags-y += -DKBASE_HAVE_WQ_PERCPU
+endif
+
 # Driver version string which is returned to userspace via an ioctl
 MALI_RELEASE_NAME ?= "r18p0-01rel0"
 
 # Paths required for build
 
-# make $(src) as absolute path if it isn't already, by prefixing $(srctree)
-src:=$(if $(patsubst /%,,$(src)),$(srctree)/$(src),$(src))
 KBASE_PATH = $(src)
 KBASE_PLATFORM_PATH = $(KBASE_PATH)/platform_dummy
 UMP_PATH = $(src)/../../../base
