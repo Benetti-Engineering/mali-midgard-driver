@@ -98,7 +98,9 @@
 
 #include <mali_kbase_as_fault_debugfs.h>
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 #include <platform/rk/mali_kbase_rk.h>
+#endif
 
 /* GPU IRQ Tags */
 #define	JOB_IRQ_TAG	0
@@ -1031,7 +1033,7 @@ static int assign_irqs(struct platform_device *pdev)
 		 * first then try using Lower case names. If both attempts fail then
 		 * we assume there is no IRQ resource specified for the GPU.
 		 */
-		irq = platform_get_irq_byname(pdev, irq_names_caps[i]);
+		irq = platform_get_irq_byname_optional(pdev, irq_names_caps[i]);
 		if (irq < 0)
 			irq = platform_get_irq_byname(pdev, irq_names[i]);
 #else
@@ -3952,6 +3954,9 @@ static int power_control_init(struct platform_device *pdev)
 #endif /* LINUX_VERSION_CODE >= 3, 12, 0 */
 
 	kbdev->clock = clk_get(kbdev->dev, "clk_mali");
+	/* The mainline device trees do not name the GPU clock */
+	if (IS_ERR(kbdev->clock) && PTR_ERR(kbdev->clock) != -EPROBE_DEFER)
+		kbdev->clock = clk_get(kbdev->dev, NULL);
 	if (IS_ERR_OR_NULL(kbdev->clock)) {
 		err = PTR_ERR(kbdev->clock);
 		kbdev->clock = NULL;
@@ -3971,9 +3976,16 @@ static int power_control_init(struct platform_device *pdev)
 		}
 	}
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	err = kbase_platform_rk_init_opp_table(kbdev);
 	if (err)
 		dev_err(kbdev->dev, "Failed to init_opp_table (%d)\n", err);
+#elif defined(CONFIG_PM_OPP)
+	/* An absent or wrong OPP table must not prevent the driver from probing */
+	err = dev_pm_opp_of_add_table(kbdev->dev);
+	if (err)
+		dev_dbg(kbdev->dev, "No OPP table (%d)\n", err);
+#endif
 
 	return 0;
 
@@ -4456,7 +4468,11 @@ static void kbase_platform_device_shutdown(struct platform_device *pdev)
 {
 	struct kbase_device *kbdev = to_kbase_device(&pdev->dev);
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	kbase_platform_rk_shutdown(kbdev);
+#else
+	(void)kbdev;
+#endif
 }
 
 /* Number of register accesses for the buffer that we allocate during
@@ -4895,6 +4911,16 @@ static const struct dev_pm_ops kbase_pm_ops = {
 static const struct of_device_id kbase_dt_ids[] = {
 	{ .compatible = "arm,malit7xx" },
 	{ .compatible = "arm,mali-midgard" },
+	/* Compatibles of the mainline device trees */
+	{ .compatible = "arm,mali-t604" },
+	{ .compatible = "arm,mali-t624" },
+	{ .compatible = "arm,mali-t628" },
+	{ .compatible = "arm,mali-t720" },
+	{ .compatible = "arm,mali-t760" },
+	{ .compatible = "arm,mali-t820" },
+	{ .compatible = "arm,mali-t830" },
+	{ .compatible = "arm,mali-t860" },
+	{ .compatible = "arm,mali-t880" },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, kbase_dt_ids);

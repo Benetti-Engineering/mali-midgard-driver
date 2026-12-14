@@ -14,6 +14,7 @@
  */
 
 
+#include <linux/string.h>
 #include <linux/thermal.h>
 #include <linux/devfreq_cooling.h>
 #include <linux/of.h>
@@ -176,7 +177,7 @@ int kbase_ipa_model_add_param_string(struct kbase_ipa_model *model,
 	err = of_property_read_string(model_dt_node, name,
 				      &string_prop_value);
 	if (err && dt_required) {
-		strncpy(addr, "", size - 1);
+		strscpy(addr, "", size);
 		dev_warn(model->kbdev->dev,
 			 "Error %d, no DT entry: %s.%s = \'%s\'\n",
 			 err, model->ops->name, name, addr);
@@ -185,7 +186,7 @@ int kbase_ipa_model_add_param_string(struct kbase_ipa_model *model,
 	} else if (err && !dt_required) {
 		origin = "default";
 	} else /* !err */ {
-		strncpy(addr, string_prop_value, size - 1);
+		strscpy(addr, string_prop_value, size);
 		origin = "DT";
 	}
 

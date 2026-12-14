@@ -68,7 +68,9 @@
 
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 #include <soc/rockchip/rockchip_opp_select.h>
+#endif
 
 #if defined(CONFIG_PM)
 #define KBASE_PM_RUNTIME 1
@@ -1089,7 +1091,9 @@ struct kbase_device {
 	struct list_head        kctx_list;
 	struct mutex            kctx_list_lock;
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	struct rockchip_opp_info opp_info;
+#endif
 #ifdef CONFIG_MALI_DEVFREQ
 	struct devfreq_dev_profile devfreq_profile;
 	struct devfreq *devfreq;
@@ -1099,7 +1103,9 @@ struct kbase_device {
 	u64 current_core_mask;
 	struct kbase_devfreq_opp *opp_table;
 	int num_opps;
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	struct monitor_dev_info *mdev_info;
+#endif
 #ifdef CONFIG_DEVFREQ_THERMAL
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 4, 0)
 	struct devfreq_cooling_device *devfreq_cooling;

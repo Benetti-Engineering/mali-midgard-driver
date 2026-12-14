@@ -1196,9 +1196,8 @@ static int kbasep_vinstr_service_task(void *data)
 
 	KBASE_DEBUG_ASSERT(vinstr_ctx);
 
-	hrtimer_init_on_stack(&timer.hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
-
-	timer.hrtimer.function = kbasep_vinstr_wake_up_callback;
+	kbase_hrtimer_setup_on_stack(&timer.hrtimer, kbasep_vinstr_wake_up_callback,
+			    CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	timer.vinstr_ctx       = vinstr_ctx;
 
 	while (!kthread_should_stop()) {

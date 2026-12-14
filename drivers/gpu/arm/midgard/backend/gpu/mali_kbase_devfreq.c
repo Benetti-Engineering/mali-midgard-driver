@@ -46,16 +46,20 @@
 #define dev_pm_opp_find_freq_ceil opp_find_freq_ceil
 #define dev_pm_opp_find_freq_floor opp_find_freq_floor
 #endif /* Linux >= 3.13 */
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 #include <soc/rockchip/rockchip_opp_select.h>
 #include <soc/rockchip/rockchip_system_monitor.h>
+#endif
 
 static struct devfreq_simple_ondemand_data ondemand_data;
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 static struct monitor_dev_profile mali_mdevp = {
 	.type = MONITOR_TYPE_DEV,
 	.low_temp_adjust = rockchip_monitor_dev_low_temp_adjust,
 	.high_temp_adjust = rockchip_monitor_dev_high_temp_adjust,
 };
+#endif
 
 /**
  * opp_translate - Translate nominal OPP frequency from devicetree into real
@@ -342,6 +346,7 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 	struct devfreq_dev_profile *dp;
 	struct dev_pm_opp *opp;
 	unsigned long opp_rate;
+	bool __maybe_unused no_cooling = false;
 	unsigned int dyn_power_coeff = 0;
 	int err;
 	struct device_node *model_dt_node;
@@ -381,8 +386,9 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 		err = of_property_read_u32(np, "dynamic-power-coefficient",
 					   &dyn_power_coeff);
 		if (err) {
-			dev_err(kbdev->dev, "Couldn't find proper 'dynamic-power-coefficient' in DT\n");
-			goto devfreq_add_dev_failed;
+			/* Not in the mainline device trees: scale without cooling */
+			dev_info(kbdev->dev, "No power model in DT, not registering a cooling device\n");
+			no_cooling = true;
 		} else {
 			dp->is_cooling_device = true;
 		}
@@ -416,6 +422,7 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 		dev_pm_opp_put(opp);
 	kbdev->devfreq->last_status.current_frequency = opp_rate;
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	mali_mdevp.data = kbdev->devfreq;
 	mali_mdevp.opp_info = &kbdev->opp_info;
 	kbdev->mdev_info = rockchip_system_monitor_register(kbdev->dev,
@@ -424,8 +431,9 @@ int kbase_devfreq_init(struct kbase_device *kbdev)
 		dev_dbg(kbdev->dev, "without system monitor\n");
 		kbdev->mdev_info = NULL;
 	}
+#endif
 #ifdef CONFIG_DEVFREQ_THERMAL
-	if (dp->is_cooling_device)
+	if (dp->is_cooling_device || no_cooling)
 		return 0;
 
 	err = kbase_ipa_init(kbdev);
@@ -474,7 +482,9 @@ void kbase_devfreq_term(struct kbase_device *kbdev)
 
 	dev_dbg(kbdev->dev, "Term Mali devfreq\n");
 
+#if IS_ENABLED(CONFIG_ROCKCHIP_OPP)
 	rockchip_system_monitor_unregister(kbdev->mdev_info);
+#endif
 #ifdef CONFIG_DEVFREQ_THERMAL
 	if (kbdev->devfreq_cooling)
 		devfreq_cooling_unregister(kbdev->devfreq_cooling);
