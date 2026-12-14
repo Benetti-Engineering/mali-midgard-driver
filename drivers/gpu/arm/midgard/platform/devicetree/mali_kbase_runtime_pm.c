@@ -19,6 +19,8 @@
 #include <mali_kbase_defs.h>
 #include <linux/pm_runtime.h>
 #include <linux/suspend.h>
+#include <linux/clk.h>
+#include <linux/regulator/consumer.h>
 
 static int pm_callback_power_on(struct kbase_device *kbdev)
 {
@@ -27,9 +29,27 @@ static int pm_callback_power_on(struct kbase_device *kbdev)
 	dev_dbg(kbdev->dev, "pm_callback_power_on %p\n",
 			(void *)kbdev->dev->pm_domain);
 
+#ifdef CONFIG_REGULATOR
+	if (kbdev->regulator) {
+		ret = regulator_enable(kbdev->regulator);
+		if (ret)
+			dev_err(kbdev->dev, "Failed to enable regulator (%d)\n", ret);
+	}
+#endif
+
 	ret = pm_runtime_get_sync(kbdev->dev);
 
 	dev_dbg(kbdev->dev, "pm_runtime_get returned %d\n", ret);
+
+	/*
+	 * Nothing else enables the GPU clock: the registers must not be
+	 * accessed without it.
+	 */
+	if (kbdev->clock) {
+		ret = clk_enable(kbdev->clock);
+		if (ret)
+			dev_err(kbdev->dev, "Failed to enable clock (%d)\n", ret);
+	}
 
 	return 1;
 }
@@ -38,10 +58,18 @@ static void pm_callback_power_off(struct kbase_device *kbdev)
 {
 	dev_dbg(kbdev->dev, "pm_callback_power_off\n");
 
-	pm_runtime_put_autosuspend(kbdev->dev);
+	if (kbdev->clock)
+		clk_disable(kbdev->clock);
+
+	pm_runtime_put_sync(kbdev->dev);
+
+#ifdef CONFIG_REGULATOR
+	if (kbdev->regulator)
+		regulator_disable(kbdev->regulator);
+#endif
 }
 
-int kbase_device_runtime_init(struct kbase_device *kbdev)
+static int kbase_device_runtime_init(struct kbase_device *kbdev)
 {
 	dev_dbg(kbdev->dev, "kbase_device_runtime_init\n");
 	pm_runtime_enable(kbdev->dev);
@@ -49,7 +77,7 @@ int kbase_device_runtime_init(struct kbase_device *kbdev)
 	return 0;
 }
 
-void kbase_device_runtime_disable(struct kbase_device *kbdev)
+static void kbase_device_runtime_disable(struct kbase_device *kbdev)
 {
 	dev_dbg(kbdev->dev, "kbase_device_runtime_disable\n");
 	pm_runtime_disable(kbdev->dev);
