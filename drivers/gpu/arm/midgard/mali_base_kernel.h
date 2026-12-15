@@ -860,6 +860,31 @@ typedef struct base_jd_atom_v2 {
 	base_jd_core_req core_req;          /**< core requirements */
 } base_jd_atom_v2;
 
+/*
+ * Atom layout of the user space drivers up to r14p0, that use 8-bit atom
+ * numbers (256 atoms per context). It is 48 bytes long, while
+ * base_jd_atom_v2 is 56 bytes long. kbase_jd_submit() tells them apart by
+ * the stride and converts the old layout.
+ */
+struct base_dependency_u8 {
+	u8 atom_id;
+	base_jd_dep_type dependency_type;
+};
+
+struct base_jd_atom_v2_u8id {
+	u64 jc;
+	struct base_jd_udata udata;
+	kbase_pointer extres_list;
+	u16 nr_extres;
+	u16 compat_core_req;
+	struct base_dependency_u8 pre_dep[2];
+	u8 atom_number;
+	base_jd_prio prio;
+	u8 device_nr;
+	u8 padding[1];
+	base_jd_core_req core_req;
+};
+
 #ifdef BASE_LEGACY_UK6_SUPPORT
 struct base_jd_atom_v2_uk6 {
 	u64 jc;			    /**< job-chain GPU address */

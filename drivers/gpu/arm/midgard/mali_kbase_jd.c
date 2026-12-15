@@ -1285,6 +1285,7 @@ int kbase_jd_submit(struct kbase_context *kctx,
 	bool need_to_try_schedule_context = false;
 	struct kbase_device *kbdev;
 	u32 latest_flush;
+	bool u8id_atom = false;
 
 	/*
 	 * kbase_jd_submit isn't expected to fail and so all errors with the
@@ -1299,8 +1300,15 @@ int kbase_jd_submit(struct kbase_context *kctx,
 		return -EINVAL;
 	}
 
-	if (stride != sizeof(base_jd_atom_v2)) {
-		dev_err(kbdev->dev, "Stride passed to job_submit doesn't match kernel");
+	BUILD_BUG_ON(sizeof(struct base_jd_atom_v2_u8id) != 48);
+	BUILD_BUG_ON(sizeof(base_jd_atom_v2) != 56);
+
+	if (stride == sizeof(struct base_jd_atom_v2_u8id) && !uk6_atom) {
+		u8id_atom = true;
+	} else if (stride != sizeof(base_jd_atom_v2)) {
+		dev_err(kbdev->dev, "Stride passed to job_submit doesn't match kernel: %u != %zu or %zu",
+			stride, sizeof(base_jd_atom_v2),
+			sizeof(struct base_jd_atom_v2_u8id));
 		return -EINVAL;
 	}
 
@@ -1357,8 +1365,39 @@ int kbase_jd_submit(struct kbase_context *kctx,
 			user_atom.atom_number = user_atom_v6.atom_number;
 			user_atom.prio = user_atom_v6.prio;
 			user_atom.device_nr = user_atom_v6.device_nr;
-		} else {
+		} else
 #endif /* BASE_LEGACY_UK6_SUPPORT */
+		if (u8id_atom) {
+			struct base_jd_atom_v2_u8id user_atom_u8;
+			int j;
+
+			if (copy_from_user(&user_atom_u8, user_addr,
+					sizeof(user_atom_u8)) != 0) {
+				err = -EINVAL;
+				KBASE_TIMELINE_ATOMS_IN_FLIGHT(kctx,
+					atomic_sub_return(nr_atoms - i,
+					&kctx->timeline.jd_atoms_in_flight));
+				break;
+			}
+			/* Convert from the 8-bit atom number layout */
+			memset(&user_atom, 0, sizeof(user_atom));
+			user_atom.jc = user_atom_u8.jc;
+			user_atom.udata = user_atom_u8.udata;
+			user_atom.extres_list = user_atom_u8.extres_list;
+			user_atom.nr_extres = user_atom_u8.nr_extres;
+			user_atom.compat_core_req =
+				user_atom_u8.compat_core_req;
+			for (j = 0; j < 2; j++) {
+				user_atom.pre_dep[j].atom_id =
+					user_atom_u8.pre_dep[j].atom_id;
+				user_atom.pre_dep[j].dependency_type =
+					user_atom_u8.pre_dep[j].dependency_type;
+			}
+			user_atom.atom_number = user_atom_u8.atom_number;
+			user_atom.prio = user_atom_u8.prio;
+			user_atom.device_nr = user_atom_u8.device_nr;
+			user_atom.core_req = user_atom_u8.core_req;
+		} else {
 			if (copy_from_user(&user_atom, user_addr,
 						sizeof(user_atom)) != 0) {
 				err = -EINVAL;
@@ -1367,9 +1406,7 @@ int kbase_jd_submit(struct kbase_context *kctx,
 					&kctx->timeline.jd_atoms_in_flight));
 				break;
 			}
-#ifdef BASE_LEGACY_UK6_SUPPORT
 		}
-#endif
 
 #ifdef BASE_LEGACY_UK10_2_SUPPORT
 		if (KBASE_API_VERSION(10, 3) > kctx->api_version)
